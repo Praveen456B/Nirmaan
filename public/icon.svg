@@ -1,7 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#092E26"/>
-  <rect x="28" y="28" width="456" height="456" rx="92" stroke="#134E41" stroke-width="6"/>
-  <path d="M148 356V164C148 155.163 155.163 148 164 148H188C194.268 148 200.008 151.491 202.936 157.039L296 333V164C296 155.163 303.163 148 312 148H348C356.837 148 364 155.163 364 164V348C364 356.837 356.837 364 348 364H322C315.732 364 309.992 360.509 307.064 354.961L214 179V356C214 364.837 206.837 372 198 372H164C155.163 372 148 364.837 148 356Z" fill="#ECFDF5"/>
-  <circle cx="348" cy="136" r="26" fill="#FBBF24"/>
-  <path d="M128 398C196 364 294 356 384 388" stroke="#34D399" stroke-width="18" stroke-linecap="round"/>
+  <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
+  <rect x="12" y="12" width="488" height="488" rx="100" stroke="#D2DFEE" stroke-width="10"/>
+  <!-- Four Nirmaan Brand Pillars matching nirmaan.org palette -->
+  <path d="M84 128H164V316C136 322 108 329 84 338V128Z" fill="#184078"/>
+  <path d="M168 124C196 116 226 114 252 122V304C224 304 196 308 168 315V124Z" fill="#F8B810"/>
+  <path d="M256 128H336V312C309 307 282 304 256 304V128Z" fill="#E02028"/>
+  <path d="M340 122C368 114 398 116 424 126V336C398 327 370 319 340 313V122Z" fill="#48A048"/>
+  <!-- Minimalist white pillar emblems -->
+  <circle cx="124" cy="184" r="16" stroke="#FFFFFF" stroke-width="7"/>
+  <path d="M100 220L124 232L148 220V256L124 268L100 256V220Z" stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="210" cy="186" r="22" stroke="#FFFFFF" stroke-width="8"/>
+  <path d="M210 208V266" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="296" cy="194" r="24" stroke="#FFFFFF" stroke-width="8"/>
+  <path d="M296 218V264M278 244H314" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+  <path d="M364 264C378 232 392 196 404 166" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+  <path d="M372 232L358 214M384 206L370 188M396 182L382 166" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+  <!-- Vibrant Sky Cyan Arc -->
+  <path d="M68 386C174 328 338 328 444 386C344 352 168 352 68 386Z" fill="#10B0E0"/>
 </svg>

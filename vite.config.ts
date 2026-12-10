@@ -13,11 +13,13 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'assets/aistudio/image.png',
         ],
         manifest: {
           id: '/',
@@ -25,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'Nirmaan One',
           description:
             'Unified Lifecycle Beneficiary Tracking System for Nirmaan Organization across School Adoption, Skill Development, and Impact Hiring.',
-          theme_color: '#092E26',
-          background_color: '#092E26',
+          theme_color: '#184078',
+          background_color: '#184078',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',

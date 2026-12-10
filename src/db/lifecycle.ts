@@ -16,6 +16,28 @@ import {
   programs,
   transitionRecommendations,
 } from './schema.ts';
+import {
+  computeRegistrationLockKey,
+  findPotentialDuplicateBeneficiaries,
+  hashGovtIdIdentifier,
+} from './duplicateDetection.ts';
+import {
+  normalizeMobileNumber,
+  normalizeName,
+  type DuplicateCheckResponse,
+} from '../lib/duplicateDetection.ts';
+
+export class DuplicateConflictError extends Error {
+  duplicateResult: DuplicateCheckResponse;
+
+  constructor(duplicateResult: DuplicateCheckResponse) {
+    super(
+      'Potential duplicate beneficiary detected during final registration check. Please review matching records before proceeding.'
+    );
+    this.name = 'DuplicateConflictError';
+    this.duplicateResult = duplicateResult;
+  }
+}
 
 export interface CreateBeneficiaryInput {
   fullName: string;
@@ -23,16 +45,29 @@ export interface CreateBeneficiaryInput {
   gender: string;
   guardianName?: string;
   phone?: string;
+  email?: string;
   district: string;
   state: string;
   educationLevel: string;
   householdIncomeBand: string;
+  govtIdType?: string;
+  govtIdNumber?: string;
+  govtIdProofName?: string;
+  govtIdProofMime?: string;
+  govtIdProofData?: string;
   initialProgramCode: string;
   cohort: string;
   centerName: string;
   enrolledDate: string;
+  registrationStatus?: 'Approved' | 'Pending Approval';
   createdByUid?: string;
   recordedBy: string;
+  duplicateOverride?: {
+    confirmedNew: boolean;
+    reason?: string;
+    acknowledgedCandidateIds?: number[];
+  };
+  onDuplicateEvaluated?: (result: DuplicateCheckResponse) => void;
 }
 
 export interface CreateEnrollmentInput {
@@ -61,11 +96,19 @@ function calculateAge(dob: string): number {
   return age;
 }
 
+const effectiveRegDateSql = sql<string>`coalesce(
+  (select min(${enrollments.enrolledDate}) from ${enrollments} where ${enrollments.beneficiaryId} = ${beneficiaries.id}),
+  to_char(${beneficiaries.createdAt}, 'YYYY-MM-DD')
+)`;
+
 function buildBeneficiaryConditions(filters: {
   search?: string;
   stage?: string;
   status?: string;
+  state?: string;
   district?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }) {
   const conditions = [];
 
@@ -88,8 +131,20 @@ function buildBeneficiaryConditions(filters: {
     conditions.push(eq(beneficiaries.status, filters.status));
   }
 
+  if (filters.state && filters.state !== 'All') {
+    conditions.push(eq(beneficiaries.state, filters.state));
+  }
+
   if (filters.district && filters.district !== 'All') {
     conditions.push(eq(beneficiaries.district, filters.district));
+  }
+
+  if (filters.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateFrom)) {
+    conditions.push(sql`${effectiveRegDateSql} >= ${filters.dateFrom}`);
+  }
+
+  if (filters.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateTo)) {
+    conditions.push(sql`${effectiveRegDateSql} <= ${filters.dateTo}`);
   }
 
   return conditions;
@@ -129,16 +184,43 @@ export async function listBeneficiaries(filters: {
           .select({ total: sql<number>`count(*)::int` })
           .from(beneficiaries);
 
+    const listFields = {
+      id: beneficiaries.id,
+      nirmaanId: beneficiaries.nirmaanId,
+      fullName: beneficiaries.fullName,
+      dateOfBirth: beneficiaries.dateOfBirth,
+      gender: beneficiaries.gender,
+      guardianName: beneficiaries.guardianName,
+      phone: beneficiaries.phone,
+      email: beneficiaries.email,
+      district: beneficiaries.district,
+      state: beneficiaries.state,
+      educationLevel: beneficiaries.educationLevel,
+      householdIncomeBand: beneficiaries.householdIncomeBand,
+      donorName: beneficiaries.donorName,
+      govtIdType: beneficiaries.govtIdType,
+      govtIdNumber: beneficiaries.govtIdNumber,
+      govtIdProofName: beneficiaries.govtIdProofName,
+      govtIdProofMime: beneficiaries.govtIdProofMime,
+      currentStage: beneficiaries.currentStage,
+      status: beneficiaries.status,
+      registrationStatus: beneficiaries.registrationStatus,
+      firebaseUid: beneficiaries.firebaseUid,
+      createdByUid: beneficiaries.createdByUid,
+      createdAt: beneficiaries.createdAt,
+      updatedAt: beneficiaries.updatedAt,
+    };
+
     const rows = whereClause
       ? await db
-          .select()
+          .select(listFields)
           .from(beneficiaries)
           .where(whereClause)
           .orderBy(desc(beneficiaries.updatedAt), desc(beneficiaries.id))
           .limit(pageSize)
           .offset(offset)
       : await db
-          .select()
+          .select(listFields)
           .from(beneficiaries)
           .orderBy(desc(beneficiaries.updatedAt), desc(beneficiaries.id))
           .limit(pageSize)
@@ -304,63 +386,138 @@ export async function createBeneficiaryWithEnrollment(
   input: CreateBeneficiaryInput
 ) {
   try {
-    const [program] = await db
-      .select()
-      .from(programs)
-      .where(eq(programs.code, input.initialProgramCode));
+    const normalizedEmail = input.email?.trim().toLowerCase() || null;
+    const normName = normalizeName(input.fullName) || null;
+    const normPhone = normalizeMobileNumber(input.phone) || null;
+    const idHash = hashGovtIdIdentifier(input.govtIdType, input.govtIdNumber);
+    const lockKey = computeRegistrationLockKey(input);
 
-    if (!program) {
-      throw new Error('Selected program does not exist.');
-    }
+    const created = await db.transaction(async (tx) => {
+      // Serialize concurrent registrations for the same identity using a transaction-scoped advisory lock
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockKey})`);
 
-    const [{ maxId }] = await db
-      .select({ maxId: sql<number>`coalesce(max(${beneficiaries.id}), 0)::int` })
-      .from(beneficiaries);
+      const [program] = await tx
+        .select()
+        .from(programs)
+        .where(eq(programs.code, input.initialProgramCode));
 
-    const nextSeq = 101 + maxId + 1;
-    const nirmaanId = `NRN-${new Date().getFullYear()}-${String(nextSeq).padStart(4, '0')}`;
+      if (!program) {
+        throw new Error('Selected program does not exist.');
+      }
 
-    const [created] = await db
-      .insert(beneficiaries)
-      .values({
-        nirmaanId,
-        fullName: input.fullName.trim(),
-        dateOfBirth: input.dateOfBirth,
-        gender: input.gender,
-        guardianName: input.guardianName?.trim() || null,
-        phone: input.phone?.trim() || null,
-        district: input.district.trim(),
-        state: input.state.trim(),
-        educationLevel: input.educationLevel,
-        householdIncomeBand: input.householdIncomeBand,
-        currentStage: program.name,
-        status: 'Active',
-        createdByUid: input.createdByUid || null,
-      })
-      .returning();
+      if (normalizedEmail) {
+        const [existingEmail] = await tx
+          .select({ id: beneficiaries.id })
+          .from(beneficiaries)
+          .where(eq(beneficiaries.email, normalizedEmail));
+        if (existingEmail) {
+          throw new Error('A beneficiary with this email address already exists.');
+        }
+      }
 
-    await db.insert(enrollments).values({
-      beneficiaryId: created.id,
-      programId: program.id,
-      cohort: input.cohort.trim(),
-      centerName: input.centerName.trim(),
-      enrolledDate: input.enrolledDate,
-      enrollmentStatus: 'Active',
-      attendancePct: 95,
-    });
+      // Server-side authoritative duplicate check inside the locked transaction
+      const duplicateResult = await findPotentialDuplicateBeneficiaries(
+        {
+          fullName: input.fullName,
+          phone: input.phone,
+          dateOfBirth: input.dateOfBirth,
+          gender: input.gender,
+          district: input.district,
+          govtIdType: input.govtIdType,
+          govtIdNumber: input.govtIdNumber,
+        },
+        tx
+      );
+      input.onDuplicateEvaluated?.(duplicateResult);
 
-    await db.insert(lifecycleEvents).values({
-      beneficiaryId: created.id,
-      programId: program.id,
-      eventType: 'Enrollment',
-      title: `Unified ID Created & Enrolled in ${program.name}`,
-      notes: `Assigned ${nirmaanId} at ${input.centerName.trim()} (${input.cohort.trim()}).`,
-      eventDate: input.enrolledDate,
-      recordedBy: input.recordedBy,
+      if (duplicateResult.hasDuplicates) {
+        const ackIds = new Set(
+          input.duplicateOverride?.acknowledgedCandidateIds || []
+        );
+        const allAcknowledged =
+          input.duplicateOverride?.confirmedNew === true &&
+          duplicateResult.matches.every((m) => ackIds.has(m.beneficiaryId));
+
+        if (!allAcknowledged) {
+          throw new DuplicateConflictError(duplicateResult);
+        }
+      }
+
+      const [{ maxId }] = await tx
+        .select({ maxId: sql<number>`coalesce(max(${beneficiaries.id}), 0)::int` })
+        .from(beneficiaries);
+
+      const nextSeq = 101 + maxId + 1;
+      const nirmaanId = `NRN-${new Date().getFullYear()}-${String(nextSeq).padStart(4, '0')}`;
+
+      const [inserted] = await tx
+        .insert(beneficiaries)
+        .values({
+          nirmaanId,
+          fullName: input.fullName.trim(),
+          dateOfBirth: input.dateOfBirth,
+          gender: input.gender,
+          guardianName: input.guardianName?.trim() || null,
+          phone: input.phone?.trim() || null,
+          email: normalizedEmail,
+          district: input.district.trim(),
+          state: input.state.trim(),
+          educationLevel: input.educationLevel,
+          householdIncomeBand: input.householdIncomeBand,
+          govtIdType: input.govtIdType?.trim() || null,
+          govtIdNumber: input.govtIdNumber?.trim() || null,
+          govtIdProofName: input.govtIdProofName?.trim() || null,
+          govtIdProofMime: input.govtIdProofMime?.trim() || null,
+          govtIdProofData: input.govtIdProofData?.trim() || null,
+          normalizedName: normName,
+          normalizedPhone: normPhone,
+          govtIdNumberHash: idHash,
+          currentStage: program.name,
+          status: 'Active',
+          registrationStatus: input.registrationStatus || 'Approved',
+          createdByUid: input.createdByUid || null,
+        })
+        .returning();
+
+      await tx.insert(enrollments).values({
+        beneficiaryId: inserted.id,
+        programId: program.id,
+        cohort: input.cohort.trim(),
+        centerName: input.centerName.trim(),
+        enrolledDate: input.enrolledDate,
+        enrollmentStatus: 'Active',
+        attendancePct: 95,
+      });
+
+      await tx.insert(lifecycleEvents).values({
+        beneficiaryId: inserted.id,
+        programId: program.id,
+        eventType: 'Enrollment',
+        title: `Unified ID Created & Enrolled in ${program.name}`,
+        notes: `Assigned ${nirmaanId} at ${input.centerName.trim()} (${input.cohort.trim()}).${
+          input.registrationStatus === 'Pending Approval'
+            ? ' Submitted by Registry — pending Administrator approval.'
+            : ''
+        }`,
+        eventDate: input.enrolledDate,
+        recordedBy: input.recordedBy,
+      });
+
+      return inserted;
     });
 
     return created;
   } catch (error) {
+    if (error instanceof DuplicateConflictError) {
+      throw error;
+    }
+    if (
+      error instanceof Error &&
+      (error.message.includes('already exists') ||
+        error.message === 'Selected program does not exist.')
+    ) {
+      throw error;
+    }
     console.error('Database write failed (createBeneficiaryWithEnrollment):', error);
     throw new Error('Failed to register beneficiary.', { cause: error });
   }
@@ -1030,13 +1187,21 @@ export async function logBeneficiaryEvent(input: {
 }
 
 export async function getReportingSummary(filters: {
+  state?: string;
   district?: string;
   stage?: string;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }) {
   try {
     const conditions = buildBeneficiaryConditions({
+      state: filters.state,
       district: filters.district,
       stage: filters.stage,
+      status: filters.status,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
     });
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -1044,8 +1209,11 @@ export async function getReportingSummary(filters: {
     const kpiQuery = db
       .select({
         totalBeneficiaries: sql<number>`count(*)::int`,
+        activeBeneficiaries: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Active')::int`,
         transitionReady: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Transition Ready')::int`,
         placedBeneficiaries: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Placed')::int`,
+        needsFollowUpBeneficiaries: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Needs Follow-up')::int`,
+        unmappedGeographyCount: sql<number>`count(*) filter (where trim(coalesce(${beneficiaries.district}, '')) = '' or trim(coalesce(${beneficiaries.state}, '')) = '')::int`,
       })
       .from(beneficiaries);
 
@@ -1086,7 +1254,7 @@ export async function getReportingSummary(filters: {
       ? await transitionAggQuery.where(whereClause)
       : await transitionAggQuery;
 
-    // 4. SQL GROUP BY program breakdown
+    // 4. SQL GROUP BY program breakdown (tracks both unique beneficiaries & enrollment records)
     const scopedJoinCondition = whereClause
       ? and(eq(enrollments.beneficiaryId, beneficiaries.id), whereClause)
       : eq(enrollments.beneficiaryId, beneficiaries.id);
@@ -1099,6 +1267,7 @@ export async function getReportingSummary(filters: {
         category: programs.category,
         stageOrder: programs.stageOrder,
         totalEnrollments: sql<number>`count(${beneficiaries.id})::int`,
+        uniqueBeneficiaries: sql<number>`count(distinct ${beneficiaries.id})::int`,
         active: sql<number>`count(${beneficiaries.id}) filter (where ${enrollments.enrollmentStatus} = 'Active')::int`,
         completed: sql<number>`count(${beneficiaries.id}) filter (where ${enrollments.enrollmentStatus} in ('Completed', 'Exited - Ready for Next', 'Placed'))::int`,
         placed: sql<number>`count(${beneficiaries.id}) filter (where ${enrollments.enrollmentStatus} = 'Placed')::int`,
@@ -1132,24 +1301,100 @@ export async function getReportingSummary(filters: {
           .groupBy(beneficiaries.district, beneficiaries.state)
           .orderBy(desc(sql`count(*)`));
 
-    // 6. Distinct districts for filter dropdown
-    const districtRows = await db
-      .selectDistinct({ district: beneficiaries.district })
+    // 6. SQL GROUP BY state breakdown
+    const stateQuery = db
+      .select({
+        state: beneficiaries.state,
+        total: sql<number>`count(*)::int`,
+        active: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Active')::int`,
+        transitionReady: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Transition Ready')::int`,
+        placed: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Placed')::int`,
+        needsFollowUp: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Needs Follow-up')::int`,
+      })
+      .from(beneficiaries);
+
+    const stateBreakdown = whereClause
+      ? await stateQuery
+          .where(whereClause)
+          .groupBy(beneficiaries.state)
+          .orderBy(desc(sql`count(*)`))
+      : await stateQuery
+          .groupBy(beneficiaries.state)
+          .orderBy(desc(sql`count(*)`));
+
+    // 7. Monthly registration trends (unique beneficiaries grouped by effective registration month)
+    const monthExpr = sql<string>`substring(${effectiveRegDateSql} from 1 for 7)`;
+    const monthlyRegQuery = db
+      .select({
+        month: monthExpr,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(beneficiaries);
+
+    const monthlyRegistrations = whereClause
+      ? await monthlyRegQuery.where(whereClause).groupBy(monthExpr).orderBy(monthExpr)
+      : await monthlyRegQuery.groupBy(monthExpr).orderBy(monthExpr);
+
+    // 8. Monthly placement trends (Placed enrollment outcomes over time)
+    const placementMonthExpr = sql<string>`substring(coalesce(nullif(${enrollments.exitDate}, ''), ${enrollments.enrolledDate}) from 1 for 7)`;
+    const placementConditions = [eq(enrollments.enrollmentStatus, 'Placed')];
+    if (whereClause) placementConditions.push(whereClause);
+
+    const monthlyPlacements = await db
+      .select({
+        month: placementMonthExpr,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(enrollments)
+      .innerJoin(beneficiaries, eq(enrollments.beneficiaryId, beneficiaries.id))
+      .where(and(...placementConditions))
+      .groupBy(placementMonthExpr)
+      .orderBy(placementMonthExpr);
+
+    const totalPlacementEnrollments = monthlyPlacements.reduce(
+      (sum, row) => sum + (row.count || 0),
+      0
+    );
+
+    // 9. Distinct districts & states for filter dropdowns
+    const geoOptionRows = await db
+      .selectDistinct({
+        district: beneficiaries.district,
+        state: beneficiaries.state,
+      })
       .from(beneficiaries)
-      .orderBy(beneficiaries.district);
+      .orderBy(beneficiaries.state, beneficiaries.district);
+
+    const districts = Array.from(
+      new Set(geoOptionRows.map((d) => d.district).filter((v) => v && v.trim() !== ''))
+    ).sort();
+    const states = Array.from(
+      new Set(geoOptionRows.map((d) => d.state).filter((v) => v && v.trim() !== ''))
+    ).sort();
 
     return {
       kpis: {
         totalBeneficiaries: kpiRow?.totalBeneficiaries || 0,
+        activeBeneficiaries: kpiRow?.activeBeneficiaries || 0,
         multiProgramBeneficiaries: multiRows.length,
         transitionReady: kpiRow?.transitionReady || 0,
         placedBeneficiaries: kpiRow?.placedBeneficiaries || 0,
+        needsFollowUpBeneficiaries: kpiRow?.needsFollowUpBeneficiaries || 0,
         pendingReviews: transAgg?.pendingReviews || 0,
         completedTransitions: transAgg?.completedTransitions || 0,
+        unmappedGeographyCount: kpiRow?.unmappedGeographyCount || 0,
+        totalPlacementEnrollments,
       },
       programBreakdown,
       districtBreakdown,
-      districts: districtRows.map((d) => d.district),
+      stateBreakdown,
+      monthlyRegistrations,
+      monthlyPlacements,
+      districts,
+      states,
+      districtOptions: geoOptionRows.filter(
+        (row) => row.district.trim() !== '' || row.state.trim() !== ''
+      ),
     };
   } catch (error) {
     console.error('Database query failed (getReportingSummary):', error);
@@ -1158,14 +1403,25 @@ export async function getReportingSummary(filters: {
 }
 
 export async function exportBeneficiariesBatch(
-  filters: { district?: string; stage?: string },
+  filters: {
+    state?: string;
+    district?: string;
+    stage?: string;
+    status?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  },
   offset: number,
   limit: number
 ) {
   try {
     const conditions = buildBeneficiaryConditions({
+      state: filters.state,
       district: filters.district,
       stage: filters.stage,
+      status: filters.status,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
     });
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -1221,4 +1477,339 @@ export async function exportBeneficiariesBatch(
     console.error('Database query failed (exportBeneficiariesBatch):', error);
     throw new Error('Failed to export beneficiary records.', { cause: error });
   }
+}
+
+export async function updateBeneficiaryProfile(
+  beneficiaryId: number,
+  updates: {
+    fullName?: string;
+    dateOfBirth?: string;
+    gender?: string;
+    guardianName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    district?: string;
+    state?: string;
+    educationLevel?: string;
+    householdIncomeBand?: string;
+    donorName?: string | null;
+    status?: string;
+    registrationStatus?: string;
+    recordedBy: string;
+  }
+) {
+  const [existing] = await db
+    .select()
+    .from(beneficiaries)
+    .where(eq(beneficiaries.id, beneficiaryId));
+
+  if (!existing) {
+    throw new Error('Beneficiary not found.');
+  }
+
+  let nextEmail = existing.email;
+  if (updates.email !== undefined) {
+    nextEmail = updates.email?.trim().toLowerCase() || null;
+    if (nextEmail) {
+      const [conflict] = await db
+        .select({ id: beneficiaries.id })
+        .from(beneficiaries)
+        .where(
+          and(eq(beneficiaries.email, nextEmail), ne(beneficiaries.id, beneficiaryId))
+        );
+      if (conflict) {
+        throw new Error('A beneficiary with this email address already exists.');
+      }
+    }
+  }
+
+  const nextFullName = updates.fullName?.trim() || existing.fullName;
+  const nextPhone =
+    updates.phone !== undefined ? updates.phone?.trim() || null : existing.phone;
+
+  const [updated] = await db
+    .update(beneficiaries)
+    .set({
+      fullName: nextFullName,
+      normalizedName: normalizeName(nextFullName) || null,
+      dateOfBirth: updates.dateOfBirth || existing.dateOfBirth,
+      gender: updates.gender || existing.gender,
+      guardianName:
+        updates.guardianName !== undefined
+          ? updates.guardianName?.trim() || null
+          : existing.guardianName,
+      phone: nextPhone,
+      normalizedPhone: normalizeMobileNumber(nextPhone) || null,
+      email: nextEmail,
+      district: updates.district?.trim() || existing.district,
+      state: updates.state?.trim() || existing.state,
+      educationLevel: updates.educationLevel || existing.educationLevel,
+      householdIncomeBand:
+        updates.householdIncomeBand || existing.householdIncomeBand,
+      donorName:
+        updates.donorName !== undefined
+          ? updates.donorName?.trim() || null
+          : existing.donorName,
+      status: updates.status || existing.status,
+      registrationStatus:
+        updates.registrationStatus || existing.registrationStatus,
+      updatedAt: new Date(),
+    })
+    .where(eq(beneficiaries.id, beneficiaryId))
+    .returning();
+
+  await db.insert(lifecycleEvents).values({
+    beneficiaryId,
+    programId: null,
+    eventType: 'Profile Updated',
+    title: 'Beneficiary Profile Updated',
+    notes: 'Profile details updated by administrator.',
+    eventDate: new Date().toISOString().slice(0, 10),
+    recordedBy: updates.recordedBy,
+  });
+
+  return updated;
+}
+
+export async function approveBeneficiaryRegistration(
+  beneficiaryId: number,
+  recordedBy: string,
+  donorName?: string | null
+) {
+  const [existing] = await db
+    .select()
+    .from(beneficiaries)
+    .where(eq(beneficiaries.id, beneficiaryId));
+
+  if (!existing) {
+    throw new Error('Beneficiary not found.');
+  }
+
+  const nextDonorName =
+    donorName !== undefined
+      ? donorName?.trim() || null
+      : existing.donorName;
+
+  const [updated] = await db
+    .update(beneficiaries)
+    .set({
+      registrationStatus: 'Approved',
+      status:
+        existing.registrationStatus === 'Rejected' && existing.status === 'Rejected'
+          ? 'Active'
+          : existing.status,
+      donorName: nextDonorName,
+      updatedAt: new Date(),
+    })
+    .where(eq(beneficiaries.id, beneficiaryId))
+    .returning();
+
+  await db.insert(lifecycleEvents).values({
+    beneficiaryId,
+    programId: null,
+    eventType: 'Registration Approved',
+    title: 'Beneficiary Registration Approved',
+    notes: `Unified Nirmaan ID ${existing.nirmaanId} approved for lifecycle tracking.`,
+    eventDate: new Date().toISOString().slice(0, 10),
+    recordedBy,
+  });
+
+  return updated;
+}
+
+export async function rejectBeneficiaryRegistration(
+  beneficiaryId: number,
+  recordedBy: string,
+  reason?: string | null
+) {
+  const today = new Date().toISOString().slice(0, 10);
+  const trimmedReason = reason?.trim().slice(0, 240) || '';
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(beneficiaries)
+      .where(eq(beneficiaries.id, beneficiaryId));
+
+    if (!existing) {
+      throw new Error('Beneficiary not found.');
+    }
+
+    if (existing.registrationStatus === 'Rejected') {
+      throw new Error('Beneficiary registration is already rejected.');
+    }
+
+    const [updated] = await tx
+      .update(beneficiaries)
+      .set({
+        registrationStatus: 'Rejected',
+        status: 'Rejected',
+        firebaseUid: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(beneficiaries.id, beneficiaryId))
+      .returning();
+
+    await tx
+      .update(enrollments)
+      .set({
+        enrollmentStatus: 'Dropped',
+        exitDate: today,
+        outcomeSummary: trimmedReason
+          ? `Registration rejected: ${trimmedReason}`
+          : 'Registration rejected by administrator.',
+      })
+      .where(
+        and(
+          eq(enrollments.beneficiaryId, beneficiaryId),
+          eq(enrollments.enrollmentStatus, 'Active')
+        )
+      );
+
+    await tx.insert(lifecycleEvents).values({
+      beneficiaryId,
+      programId: null,
+      eventType: 'Registration Rejected',
+      title: 'Beneficiary Registration Rejected',
+      notes: trimmedReason
+        ? `Unified Nirmaan ID ${existing.nirmaanId} registration rejected. Reason: ${trimmedReason}`
+        : `Unified Nirmaan ID ${existing.nirmaanId} registration rejected by administrator.`,
+      eventDate: today,
+      recordedBy,
+    });
+
+    return updated;
+  });
+}
+
+export async function getRegistrySummary() {
+  const [counts] = await db
+    .select({
+      totalBeneficiaries: sql<number>`count(*)::int`,
+      activeCount: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Active')::int`,
+      transitionReadyCount: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Transition Ready')::int`,
+      placedCount: sql<number>`count(*) filter (where ${beneficiaries.status} = 'Placed')::int`,
+      pendingApprovals: sql<number>`count(*) filter (where ${beneficiaries.registrationStatus} = 'Pending Approval')::int`,
+    })
+    .from(beneficiaries);
+
+  const districtRows = await db
+    .selectDistinct({ district: beneficiaries.district })
+    .from(beneficiaries)
+    .orderBy(beneficiaries.district);
+
+  return {
+    totalBeneficiaries: counts?.totalBeneficiaries || 0,
+    activeCount: counts?.activeCount || 0,
+    transitionReadyCount: counts?.transitionReadyCount || 0,
+    placedCount: counts?.placedCount || 0,
+    pendingApprovals: counts?.pendingApprovals || 0,
+    districts: districtRows.map((d) => d.district),
+  };
+}
+
+export async function getBeneficiarySelfService(beneficiaryId: number) {
+  const [person] = await db
+    .select({
+      id: beneficiaries.id,
+      nirmaanId: beneficiaries.nirmaanId,
+      fullName: beneficiaries.fullName,
+      dateOfBirth: beneficiaries.dateOfBirth,
+      gender: beneficiaries.gender,
+      guardianName: beneficiaries.guardianName,
+      phone: beneficiaries.phone,
+      email: beneficiaries.email,
+      district: beneficiaries.district,
+      state: beneficiaries.state,
+      educationLevel: beneficiaries.educationLevel,
+      householdIncomeBand: beneficiaries.householdIncomeBand,
+      govtIdType: beneficiaries.govtIdType,
+      govtIdNumber: beneficiaries.govtIdNumber,
+      govtIdProofName: beneficiaries.govtIdProofName,
+      govtIdProofMime: beneficiaries.govtIdProofMime,
+      currentStage: beneficiaries.currentStage,
+      status: beneficiaries.status,
+      registrationStatus: beneficiaries.registrationStatus,
+    })
+    .from(beneficiaries)
+    .where(eq(beneficiaries.id, beneficiaryId));
+
+  if (!person) return null;
+
+  const myEnrollments = await db
+    .select({
+      id: enrollments.id,
+      beneficiaryId: enrollments.beneficiaryId,
+      programId: enrollments.programId,
+      programCode: programs.code,
+      programName: programs.name,
+      stageOrder: programs.stageOrder,
+      category: programs.category,
+      programDescription: programs.description,
+      cohort: enrollments.cohort,
+      centerName: enrollments.centerName,
+      enrolledDate: enrollments.enrolledDate,
+      exitDate: enrollments.exitDate,
+      enrollmentStatus: enrollments.enrollmentStatus,
+      attendancePct: enrollments.attendancePct,
+      assessmentScore: enrollments.assessmentScore,
+      outcomeSummary: enrollments.outcomeSummary,
+    })
+    .from(enrollments)
+    .innerJoin(programs, eq(enrollments.programId, programs.id))
+    .where(eq(enrollments.beneficiaryId, beneficiaryId))
+    .orderBy(programs.stageOrder, enrollments.enrolledDate);
+
+  const enrolledProgramIds = Array.from(new Set(myEnrollments.map((e) => e.programId)));
+  const myPrograms =
+    enrolledProgramIds.length > 0
+      ? await db
+          .select({
+            id: programs.id,
+            code: programs.code,
+            name: programs.name,
+            stageOrder: programs.stageOrder,
+            category: programs.category,
+            minAge: programs.minAge,
+            maxAge: programs.maxAge,
+            description: programs.description,
+            nextProgramCode: programs.nextProgramCode,
+            eligibilityCriteria: programs.eligibilityCriteria,
+          })
+          .from(programs)
+          .where(inArray(programs.id, enrolledProgramIds))
+          .orderBy(programs.stageOrder)
+      : [];
+
+  const myEvents = await db
+    .select({
+      id: lifecycleEvents.id,
+      beneficiaryId: lifecycleEvents.beneficiaryId,
+      programId: lifecycleEvents.programId,
+      programName: programs.name,
+      eventType: lifecycleEvents.eventType,
+      title: lifecycleEvents.title,
+      notes: lifecycleEvents.notes,
+      eventDate: lifecycleEvents.eventDate,
+    })
+    .from(lifecycleEvents)
+    .leftJoin(programs, eq(lifecycleEvents.programId, programs.id))
+    .where(
+      and(
+        eq(lifecycleEvents.beneficiaryId, beneficiaryId),
+        ne(lifecycleEvents.eventType, 'Account Linked'),
+        ne(lifecycleEvents.eventType, 'Account Unlinked')
+      )
+    )
+    .orderBy(desc(lifecycleEvents.eventDate), desc(lifecycleEvents.id));
+
+  return {
+    profile: {
+      ...person,
+      age: calculateAge(person.dateOfBirth),
+    },
+    enrollments: myEnrollments,
+    programs: myPrograms,
+    events: myEvents,
+  };
 }

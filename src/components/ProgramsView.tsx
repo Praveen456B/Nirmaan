@@ -9,7 +9,7 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <div className="bg-white/95 border border-[#D4E2DA] rounded-xl overflow-hidden flex flex-col shadow-xs">
+        <div className="bg-white/95 border border-[#D0DCEB] rounded-xl overflow-hidden flex flex-col shadow-xs">
           <div className="h-52 bg-slate-100 relative overflow-hidden">
             {!schoolImgErr ? (
               <img
@@ -20,16 +20,16 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center bg-emerald-950 text-white">
-                <BookOpen className="w-10 h-10 text-emerald-400" aria-hidden="true" />
+              <div className="w-full h-full flex items-center justify-center bg-[#184078] text-white">
+                <BookOpen className="w-10 h-10 text-[#10B0E0]" aria-hidden="true" />
               </div>
             )}
           </div>
-          <div className="p-6 flex-1 bg-gradient-to-b from-white to-[#F7FBF9]">
-            <p className="text-xs font-medium text-emerald-800">
+          <div className="p-6 flex-1 bg-gradient-to-b from-white to-[#F4F8FC]">
+            <p className="text-xs font-medium text-[#0B8AB3]">
               Early &amp; Secondary Foundation
             </p>
-            <h2 className="font-display text-lg font-semibold text-[#092E26] mt-1">
+            <h2 className="font-display text-lg font-semibold text-[#184078] mt-1">
               School Adoption &amp; Digital Bridge
             </h2>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
@@ -38,7 +38,7 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
           </div>
         </div>
 
-        <div className="bg-white/95 border border-[#D4E2DA] rounded-xl overflow-hidden flex flex-col shadow-xs">
+        <div className="bg-white/95 border border-[#D0DCEB] rounded-xl overflow-hidden flex flex-col shadow-xs">
           <div className="h-52 bg-slate-100 relative overflow-hidden">
             {!skillImgErr ? (
               <img
@@ -49,16 +49,16 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center bg-slate-900 text-white">
-                <Laptop className="w-10 h-10 text-emerald-400" aria-hidden="true" />
+              <div className="w-full h-full flex items-center justify-center bg-[#184078] text-white">
+                <Laptop className="w-10 h-10 text-[#F8B810]" aria-hidden="true" />
               </div>
             )}
           </div>
-          <div className="p-6 flex-1 bg-gradient-to-b from-white to-[#F7FBF9]">
-            <p className="text-xs font-medium text-emerald-800">
+          <div className="p-6 flex-1 bg-gradient-to-b from-white to-[#F4F8FC]">
+            <p className="text-xs font-medium text-[#0B8AB3]">
               Vocational Skilling &amp; Careers
             </p>
-            <h2 className="font-display text-lg font-semibold text-[#092E26] mt-1">
+            <h2 className="font-display text-lg font-semibold text-[#184078] mt-1">
               Skill Development &amp; Impact Hiring
             </h2>
             <p className="text-sm text-slate-600 mt-2 leading-relaxed">
@@ -69,9 +69,9 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
       </div>
 
       {/* Program Pathway Directory */}
-      <div className="bg-white/95 border border-[#D4E2DA] rounded-xl overflow-hidden shadow-xs">
-        <div className="px-6 py-4 border-b border-[#D4E2DA] bg-[#F5FAF7]">
-          <h2 className="font-display text-base font-semibold text-[#092E26]">
+      <div className="bg-white/95 border border-[#D0DCEB] rounded-xl overflow-hidden shadow-xs">
+        <div className="px-6 py-4 border-b border-[#D0DCEB] bg-[#F4F8FC]">
+          <h2 className="font-display text-base font-semibold text-[#184078]">
             Intervention Stages &amp; Transition Rules
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -112,9 +112,9 @@ export function ProgramsView({ programs }: { programs: Program[] }) {
 
                 <div className="shrink-0 text-xs font-medium text-slate-700">
                   {nextProg ? (
-                    <span className="inline-flex items-center gap-1.5 text-emerald-800">
+                    <span className="inline-flex items-center gap-1.5 text-[#184078]">
                       <span>Next Stage: {nextProg.name}</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <ArrowRight className="w-3.5 h-3.5 text-[#10B0E0]" aria-hidden="true" />
                     </span>
                   ) : (
                     <span className="text-slate-500">

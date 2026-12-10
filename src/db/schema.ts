@@ -13,7 +13,10 @@ export const users = pgTable('users', {
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
   name: text('name'),
-  role: text('role').notNull().default('coordinator'),
+  role: text('role').notNull().default('BENEFICIARY'),
+  accountStatus: text('account_status').notNull().default('Active'),
+  roleAssignedBy: text('role_assigned_by'),
+  roleAssignedAt: timestamp('role_assigned_at'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -41,12 +44,24 @@ export const beneficiaries = pgTable(
     gender: text('gender').notNull(),
     guardianName: text('guardian_name'),
     phone: text('phone'),
+    email: text('email').unique(),
     district: text('district').notNull(),
     state: text('state').notNull(),
     educationLevel: text('education_level').notNull(),
     householdIncomeBand: text('household_income_band').notNull(),
+    donorName: text('donor_name'),
+    govtIdType: text('govt_id_type'),
+    govtIdNumber: text('govt_id_number'),
+    govtIdProofName: text('govt_id_proof_name'),
+    govtIdProofMime: text('govt_id_proof_mime'),
+    govtIdProofData: text('govt_id_proof_data'),
+    normalizedName: text('normalized_name'),
+    normalizedPhone: text('normalized_phone'),
+    govtIdNumberHash: text('govt_id_number_hash'),
     currentStage: text('current_stage').notNull(),
     status: text('status').notNull().default('Active'),
+    registrationStatus: text('registration_status').notNull().default('Approved'),
+    firebaseUid: text('firebase_uid').unique(),
     createdByUid: text('created_by_uid'),
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
@@ -57,6 +72,10 @@ export const beneficiaries = pgTable(
     index('idx_beneficiaries_status').on(t.status),
     index('idx_beneficiaries_updated').on(t.updatedAt, t.id),
     index('idx_beneficiaries_name').on(t.fullName),
+    index('idx_beneficiaries_dob').on(t.dateOfBirth),
+    index('idx_beneficiaries_norm_phone').on(t.normalizedPhone),
+    index('idx_beneficiaries_norm_name').on(t.normalizedName),
+    index('idx_beneficiaries_govt_id_hash').on(t.govtIdNumberHash),
   ]
 );
 
@@ -137,6 +156,61 @@ export const lifecycleEvents = pgTable(
       t.id
     ),
   ]
+);
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    actorUid: text('actor_uid').notNull(),
+    actorEmail: text('actor_email').notNull(),
+    actorRole: text('actor_role').notNull(),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    details: text('details'),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (t) => [index('idx_audit_logs_created').on(t.createdAt, t.id)]
+);
+
+export const registry = pgTable(
+  'registry',
+  {
+    id: serial('id').primaryKey(),
+    registryCode: text('registry_code').notNull().unique(),
+    fullName: text('full_name').notNull(),
+    email: text('email').notNull().unique(),
+    phone: text('phone'),
+    district: text('district').notNull(),
+    state: text('state').notNull(),
+    centerName: text('center_name').notNull(),
+    designation: text('designation'),
+    status: text('status').notNull().default('Active'),
+    firebaseUid: text('firebase_uid').unique(),
+    createdByUid: text('created_by_uid'),
+    createdAt: timestamp('created_at').defaultNow(),
+    updatedAt: timestamp('updated_at').defaultNow(),
+  },
+  (t) => [index('idx_registry_district').on(t.district)]
+);
+
+export const adminGrants = pgTable(
+  'admin_grants',
+  {
+    id: serial('id').primaryKey(),
+    fullName: text('full_name').notNull(),
+    email: text('email').notNull().unique(),
+    designation: text('designation'),
+    status: text('status').notNull().default('Pending Sign-In'),
+    firebaseUid: text('firebase_uid'),
+    grantedByUid: text('granted_by_uid').notNull(),
+    grantedByEmail: text('granted_by_email').notNull(),
+    activatedAt: timestamp('activated_at'),
+    createdAt: timestamp('created_at').defaultNow(),
+    updatedAt: timestamp('updated_at').defaultNow(),
+  },
+  (t) => [index('idx_admin_grants_email').on(t.email)]
 );
 
 export const beneficiariesRelations = relations(beneficiaries, ({ many }) => ({

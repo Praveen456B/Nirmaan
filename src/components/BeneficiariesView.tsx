@@ -21,7 +21,9 @@ interface BeneficiariesViewProps {
   onDistrictFilterChange: (val: string) => void;
   onPageChange: (nextPage: number) => void;
   onSelectBeneficiary: (id: number) => void;
-  onOpenRegister: () => void;
+  onOpenRegister?: () => void;
+  readOnly?: boolean;
+  canRegister?: boolean;
 }
 
 export function BeneficiariesView({
@@ -44,6 +46,8 @@ export function BeneficiariesView({
   onPageChange,
   onSelectBeneficiary,
   onOpenRegister,
+  readOnly = false,
+  canRegister = !readOnly,
 }: BeneficiariesViewProps) {
   const stageOptions = ['All', ...programs.map((p) => p.name)];
   const startIdx = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -52,7 +56,7 @@ export function BeneficiariesView({
   return (
     <div className="space-y-4">
       {/* Filter Toolbar */}
-      <div className="bg-white/95 border border-[#D4E2DA] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+      <div className="bg-white/95 border border-[#D0DCEB] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
         <div className="relative flex-1 max-w-md">
           <Search
             className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
@@ -63,13 +67,13 @@ export function BeneficiariesView({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search by name, Nirmaan ID (NRN-...), or district..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-[#C8DBD0] rounded-lg bg-[#FAFDFB] focus:outline-none focus:border-[#092E26]"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-[#C2D2E6] rounded-lg bg-[#FAFBFD] focus:outline-none focus:border-[#184078]"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
           <div
-            className="flex items-center gap-1 p-1 bg-[#EAF2EE] rounded-lg overflow-x-auto"
+            className="flex items-center gap-1 p-1 bg-[#E6EEF8] rounded-lg overflow-x-auto no-scrollbar max-w-full"
             role="tablist"
             aria-label="Filter by lifecycle stage"
           >
@@ -78,10 +82,10 @@ export function BeneficiariesView({
                 key={st}
                 type="button"
                 onClick={() => onStageFilterChange(st)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   stageFilter === st
-                    ? 'bg-white text-[#092E26] shadow-xs'
-                    : 'text-[#355246] hover:text-[#092E26]'
+                    ? 'bg-white text-[#184078] shadow-xs'
+                    : 'text-[#2F496B] hover:text-[#184078]'
                 }`}
               >
                 {st}
@@ -89,37 +93,39 @@ export function BeneficiariesView({
             ))}
           </div>
 
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-[#C8DBD0] rounded-lg bg-white text-[#092E26]"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Transition Ready">Transition Ready</option>
-            <option value="Placed">Placed</option>
-            <option value="Needs Follow-up">Needs Follow-up</option>
-          </select>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => onStatusFilterChange(e.target.value)}
+              className="w-full sm:w-auto px-3 py-2 min-h-[38px] text-xs font-medium border border-[#C2D2E6] rounded-lg bg-white text-[#184078]"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Transition Ready">Transition Ready</option>
+              <option value="Placed">Placed</option>
+              <option value="Needs Follow-up">Needs Follow-up</option>
+            </select>
 
-          <select
-            aria-label="Filter by district"
-            value={districtFilter}
-            onChange={(e) => onDistrictFilterChange(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-[#C8DBD0] rounded-lg bg-white text-[#092E26]"
-          >
-            <option value="All">All Districts</option>
-            {districts.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+            <select
+              aria-label="Filter by district"
+              value={districtFilter}
+              onChange={(e) => onDistrictFilterChange(e.target.value)}
+              className="w-full sm:w-auto px-3 py-2 min-h-[38px] text-xs font-medium border border-[#C2D2E6] rounded-lg bg-white text-[#184078]"
+            >
+              <option value="All">All Districts</option>
+              {districts.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
       {/* Registry Table */}
-      <div className="bg-white/95 border border-[#D4E2DA] rounded-xl overflow-hidden shadow-xs">
+      <div className="bg-white/95 border border-[#D0DCEB] rounded-xl overflow-hidden shadow-xs">
         {loading ? (
           <div className="divide-y divide-slate-200">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -136,22 +142,85 @@ export function BeneficiariesView({
               No matching beneficiary records
             </h3>
             <p className="text-sm text-slate-500 mt-1 mb-5">
-              Adjust your search or filters, or register a new child or youth into Nirmaan One.
+              {canRegister
+                ? 'Adjust your search or filters, or register a new child or youth into Nirmaan One.'
+                : 'Adjust your search or filters to view matching records.'}
             </p>
-            <button
-              type="button"
-              onClick={onOpenRegister}
-              className="px-4 py-2 text-xs font-medium text-white bg-[#092E26] hover:bg-[#0D4035] rounded-lg cursor-pointer"
-            >
-              Register First Beneficiary
-            </button>
+            {canRegister && onOpenRegister && (
+              <button
+                type="button"
+                onClick={onOpenRegister}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-lg cursor-pointer"
+              >
+                Register First Beneficiary
+              </button>
+            )}
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-[#E2EAF4]">
+              {beneficiaries.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onSelectBeneficiary(b.id)}
+                  className="w-full text-left p-4 hover:bg-[#F2F7FD] transition-colors space-y-2 cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-slate-900 truncate">
+                        {b.fullName}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        {b.nirmaanId} · Age {b.age}
+                      </p>
+                      {b.donorName && (
+                        <p className="text-[11px] text-[#184078] font-medium mt-0.5 truncate">
+                          Donor: {b.donorName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <StatusText status={b.status} />
+                      {b.registrationStatus === 'Pending Approval' && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-900 rounded">
+                          Pending Approval
+                        </span>
+                      )}
+                      {b.registrationStatus === 'Rejected' && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-800 rounded">
+                          Rejected
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-0.5">
+                    <span>
+                      {b.district}, {b.state}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{b.educationLevel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                    <span className="text-slate-700 truncate">
+                      {b.enrollments.length > 0
+                        ? b.enrollments.map((e) => e.programName).join(' → ')
+                        : b.currentStage}
+                    </span>
+                    <span className="font-medium text-[#184078] shrink-0">
+                      View →
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#D4E2DA] text-xs font-medium text-[#355246] bg-[#F1F7F4]">
+                  <tr className="border-b border-[#D0DCEB] text-xs font-medium text-[#2F496B] bg-[#EDF3FA]">
                     <th className="py-3 px-4">Nirmaan ID</th>
                     <th className="py-3 px-4">Beneficiary</th>
                     <th className="py-3 px-4 text-right">Age</th>
@@ -162,20 +231,27 @@ export function BeneficiariesView({
                     <th className="py-3 px-4 text-right">Dossier</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E4EFE9] text-xs">
+                <tbody className="divide-y divide-[#E2EAF4] text-xs">
                   {beneficiaries.map((b) => (
                     <tr
                       key={b.id}
                       onClick={() => onSelectBeneficiary(b.id)}
-                      className="hover:bg-[#F4FAF6] transition-colors cursor-pointer"
+                      className="hover:bg-[#F2F7FD] transition-colors cursor-pointer"
                     >
                       <td className="py-2.5 px-4 font-mono text-slate-600 tabular-nums whitespace-nowrap">
                         {b.nirmaanId}
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
-                        <span className="font-medium text-slate-900">
-                          {b.fullName}
-                        </span>
+                        <div>
+                          <span className="font-medium text-slate-900">
+                            {b.fullName}
+                          </span>
+                          {b.donorName && (
+                            <p className="text-[11px] text-[#184078]">
+                              Donor: {b.donorName}
+                            </p>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
                         {b.age}
@@ -192,7 +268,19 @@ export function BeneficiariesView({
                           : b.currentStage}
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
-                        <StatusText status={b.status} />
+                        <div className="flex items-center gap-2">
+                          <StatusText status={b.status} />
+                          {b.registrationStatus === 'Pending Approval' && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-900 rounded">
+                              Pending Approval
+                            </span>
+                          )}
+                          {b.registrationStatus === 'Rejected' && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-800 rounded">
+                              Rejected
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
                         <button
@@ -201,7 +289,7 @@ export function BeneficiariesView({
                             e.stopPropagation();
                             onSelectBeneficiary(b.id);
                           }}
-                          className="text-xs font-medium text-emerald-800 hover:text-emerald-950 cursor-pointer"
+                          className="text-xs font-medium text-[#184078] hover:text-[#10B0E0] cursor-pointer"
                         >
                           View Journey
                         </button>
@@ -213,10 +301,10 @@ export function BeneficiariesView({
             </div>
 
             {/* Pagination Footer */}
-            <div className="px-4 py-3 border-t border-[#D4E2DA] bg-[#F5FAF7] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#355246]">
+            <div className="px-4 py-3 border-t border-[#D0DCEB] bg-[#F4F8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#2F496B]">
               <p className="tabular-nums">
-                Showing <span className="font-semibold text-[#092E26]">{startIdx}–{endIdx}</span> of{' '}
-                <span className="font-semibold text-[#092E26]">{total.toLocaleString()}</span> records
+                Showing <span className="font-semibold text-[#184078]">{startIdx}–{endIdx}</span> of{' '}
+                <span className="font-semibold text-[#184078]">{total.toLocaleString()}</span> records
               </p>
 
               <div className="flex items-center gap-2">
@@ -224,7 +312,7 @@ export function BeneficiariesView({
                   type="button"
                   disabled={page <= 1}
                   onClick={() => onPageChange(page - 1)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 font-medium border border-[#C8DBD0] bg-white hover:bg-[#EAF2EE] disabled:opacity-45 disabled:cursor-not-allowed rounded-md text-[#092E26] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 font-medium border border-[#C2D2E6] bg-white hover:bg-[#E6EEF8] disabled:opacity-45 disabled:cursor-not-allowed rounded-md text-[#184078] cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Prev</span>
@@ -236,7 +324,7 @@ export function BeneficiariesView({
                   type="button"
                   disabled={page >= totalPages}
                   onClick={() => onPageChange(page + 1)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 font-medium border border-[#C8DBD0] bg-white hover:bg-[#EAF2EE] disabled:opacity-45 disabled:cursor-not-allowed rounded-md text-[#092E26] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 font-medium border border-[#C2D2E6] bg-white hover:bg-[#E6EEF8] disabled:opacity-45 disabled:cursor-not-allowed rounded-md text-[#184078] cursor-pointer"
                 >
                   <span>Next</span>
                   <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />

@@ -1,5 +1,17 @@
 import { auth } from './firebase.ts';
 
+export class ApiError extends Error {
+  status: number;
+  data?: Record<string, unknown>;
+
+  constructor(message: string, status: number, data?: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -23,13 +35,16 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     let errMsg = `Request failed (${response.status})`;
+    let data: Record<string, unknown> | undefined;
     try {
-      const data = await response.json();
-      if (data?.error) errMsg = data.error;
+      data = (await response.json()) as Record<string, unknown>;
+      if (typeof data?.error === 'string' && data.error) {
+        errMsg = data.error;
+      }
     } catch {
       // ignore non-json error body
     }
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, response.status, data);
   }
 
   return response.json() as Promise<T>;

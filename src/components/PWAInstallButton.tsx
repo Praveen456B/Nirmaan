@@ -36,10 +36,10 @@ export function PWAInstallButton({
 
   const buttonClasses =
     variant === 'sidebar'
-      ? 'w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-emerald-100 bg-emerald-800/70 hover:bg-emerald-800 border border-emerald-700/60 rounded-lg transition-colors cursor-pointer whitespace-nowrap'
+      ? 'w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-sky-100 bg-[#143566] hover:bg-[#1E4E8E] border border-[#2B5999] rounded-lg transition-colors cursor-pointer whitespace-nowrap'
       : variant === 'signin'
-      ? 'inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0'
-      : 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0';
+      ? 'inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-[#184078] bg-[#E6F7FD] hover:bg-[#D1F0FA] border border-[#B3E4F5] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0'
+      : 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#184078] bg-[#E6F7FD] hover:bg-[#D1F0FA] border border-[#B3E4F5] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0';
 
   return (
     <>
@@ -59,11 +59,11 @@ export function PWAInstallButton({
           aria-modal="true"
           aria-labelledby="pwa-guide-title"
         >
-          <div className="bg-white border border-[#D4E2DA] rounded-xl w-full max-w-md overflow-hidden shadow-lg">
-            <div className="bg-[#092E26] text-white px-6 py-4 flex items-center justify-between">
+          <div className="bg-white border border-[#D0DCEB] rounded-xl w-full max-w-md overflow-hidden shadow-lg">
+            <div className="bg-[#184078] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Smartphone
-                  className="w-4 h-4 text-emerald-300"
+                  className="w-4 h-4 text-[#10B0E0]"
                   aria-hidden="true"
                 />
                 <h3
@@ -77,7 +77,7 @@ export function PWAInstallButton({
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Close install instructions"
-                className="p-1.5 text-emerald-200 hover:text-white rounded-md cursor-pointer"
+                className="p-1.5 text-sky-200 hover:text-white rounded-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -121,18 +121,18 @@ export function PWAInstallButton({
                 </div>
               )}
 
-              <div className="p-3 rounded-lg bg-[#F2F7F4] border border-[#D4E2DA] flex items-center justify-between gap-2">
+              <div className="p-3 rounded-lg bg-[#F4F8FC] border border-[#D0DCEB] flex items-center justify-between gap-2">
                 <span className="font-mono text-xs text-slate-700 truncate">
                   {typeof window !== 'undefined' ? window.location.origin : ''}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyUrl}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-900 bg-white border border-[#D4E2DA] hover:bg-emerald-50 rounded-md cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#184078] bg-white border border-[#D0DCEB] hover:bg-[#E6EEF8] rounded-md cursor-pointer shrink-0"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      <Check className="w-3.5 h-3.5 text-[#48A048]" />
                       <span>Copied</span>
                     </>
                   ) : (
@@ -148,7 +148,7 @@ export function PWAInstallButton({
                 <button
                   type="button"
                   onClick={() => setShowGuide(false)}
-                  className="px-4 py-2 text-xs font-medium text-white bg-[#092E26] hover:bg-[#0D4035] rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-lg cursor-pointer"
                 >
                   Done
                 </button>

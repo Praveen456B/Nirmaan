@@ -3,12 +3,18 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  ExternalLink,
+  FileText,
+  HeartHandshake,
   MapPin,
   Plus,
+  ShieldCheck,
   User,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
+import { isValidEmail, validateOptionalDonorName } from '../lib/validation.ts';
+import { getDistrictsForState, INDIA_STATES } from '../lib/indiaLocations.ts';
 import type { BeneficiaryDetail, EnrollmentRecord, Program } from '../types.ts';
 import { StatusText } from './StatusText.tsx';
 
@@ -17,6 +23,7 @@ interface BeneficiaryDossierModalProps {
   programs: Program[];
   onClose: () => void;
   onUpdated: () => void;
+  readOnly?: boolean;
 }
 
 export function BeneficiaryDossierModal({
@@ -24,6 +31,7 @@ export function BeneficiaryDossierModal({
   programs,
   onClose,
   onUpdated,
+  readOnly = false,
 }: BeneficiaryDossierModalProps) {
   const [detail, setDetail] = useState<BeneficiaryDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,6 +62,23 @@ export function BeneficiaryDossierModal({
   const [eventNotes, setEventNotes] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
 
+  // Admin profile edit & registration approval
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileFullName, setProfileFullName] = useState('');
+  const [profileDistrict, setProfileDistrict] = useState('');
+  const [profileState, setProfileState] = useState('');
+  const [profileEducation, setProfileEducation] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profileDonorName, setProfileDonorName] = useState('');
+  const [profileStatus, setProfileStatus] = useState('Active');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [approvalDonorName, setApprovalDonorName] = useState('');
+  const [approvingReg, setApprovingReg] = useState(false);
+  const [showRejectBox, setShowRejectBox] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectingReg, setRejectingReg] = useState(false);
+
   const loadDetail = async () => {
     setLoading(true);
     setError(null);
@@ -63,6 +88,15 @@ export function BeneficiaryDossierModal({
       );
       setDetail(data);
       setNewCenter(`Nirmaan ${data.district} Center`);
+      setProfileFullName(data.fullName);
+      setProfileDistrict(data.district);
+      setProfileState(data.state);
+      setProfileEducation(data.educationLevel);
+      setProfilePhone(data.phone || '');
+      setProfileEmail(data.email || '');
+      setProfileDonorName(data.donorName || '');
+      setApprovalDonorName(data.donorName || '');
+      setProfileStatus(data.status);
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : 'Unable to load beneficiary profile.'
@@ -178,15 +212,104 @@ export function BeneficiaryDossierModal({
     }
   };
 
+  const handleSaveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = profileEmail.trim().toLowerCase();
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      setError('Enter a valid email address (e.g. student@gmail.com).');
+      return;
+    }
+    const donorCheck = validateOptionalDonorName(profileDonorName);
+    if (!donorCheck.valid) {
+      setError(donorCheck.error || 'Enter a valid donor name.');
+      return;
+    }
+
+    setSavingProfile(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/beneficiaries/${beneficiaryId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: profileFullName,
+          district: profileDistrict,
+          state: profileState,
+          educationLevel: profileEducation,
+          phone: profilePhone || null,
+          email: trimmedEmail || null,
+          donorName: donorCheck.value,
+          status: profileStatus,
+        }),
+      });
+      setEditingProfile(false);
+      await loadDetail();
+      onUpdated();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleApproveRegistration = async () => {
+    const donorCheck = validateOptionalDonorName(approvalDonorName);
+    if (!donorCheck.valid) {
+      setError(donorCheck.error || 'Enter a valid donor name.');
+      return;
+    }
+
+    setApprovingReg(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/beneficiaries/${beneficiaryId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          donorName: donorCheck.value,
+        }),
+      });
+      await loadDetail();
+      onUpdated();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to approve registration.'
+      );
+    } finally {
+      setApprovingReg(false);
+    }
+  };
+
+  const handleRejectRegistration = async () => {
+    setRejectingReg(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/beneficiaries/${beneficiaryId}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: rejectReason.trim(),
+        }),
+      });
+      setShowRejectBox(false);
+      setRejectReason('');
+      await loadDetail();
+      onUpdated();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to reject registration.'
+      );
+    } finally {
+      setRejectingReg(false);
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Beneficiary Lifecycle Dossier"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
-        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-slate-200 bg-slate-50/70">
+      <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="flex items-start justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-200 bg-slate-50/70 shrink-0">
           {loading || !detail ? (
             <div className="space-y-1.5">
               <div className="h-5 w-48 bg-slate-200 rounded animate-pulse" />
@@ -205,6 +328,16 @@ export function BeneficiaryDossierModal({
                   ·
                 </span>
                 <StatusText status={detail.status} />
+                {detail.registrationStatus === 'Pending Approval' && (
+                  <span className="px-2 py-0.5 text-[11px] font-medium bg-amber-100 text-amber-900 rounded-full">
+                    Pending Approval
+                  </span>
+                )}
+                {detail.registrationStatus === 'Rejected' && (
+                  <span className="px-2 py-0.5 text-[11px] font-medium bg-red-100 text-red-800 rounded-full">
+                    Rejected
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1.5">
                 <span className="inline-flex items-center gap-1">
@@ -234,7 +367,132 @@ export function BeneficiaryDossierModal({
                     <span className="font-mono tabular-nums">{detail.phone}</span>
                   </>
                 )}
+                {detail.email && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{detail.email}</span>
+                  </>
+                )}
+                {detail.donorName && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF4FA] border border-[#C6D6EC] text-[#184078] font-medium">
+                    <HeartHandshake className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Donor: {detail.donorName}</span>
+                  </span>
+                )}
               </div>
+              {!readOnly && (
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile((v) => !v)}
+                      className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
+                    >
+                      {editingProfile ? 'Close Edit' : 'Edit Profile'}
+                    </button>
+                    {detail.registrationStatus === 'Approved' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowRejectBox((v) => !v)}
+                        className="px-2.5 py-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md cursor-pointer"
+                      >
+                        {showRejectBox ? 'Cancel Reject' : 'Reject Registration'}
+                      </button>
+                    )}
+                    {detail.registrationStatus === 'Rejected' && (
+                      <button
+                        type="button"
+                        disabled={approvingReg}
+                        onClick={handleApproveRegistration}
+                        className="px-2.5 py-1 text-xs font-semibold text-white bg-[#48A048] hover:bg-[#3B873B] disabled:opacity-50 rounded-md cursor-pointer"
+                      >
+                        {approvingReg ? 'Approving...' : 'Re-Approve Registration'}
+                      </button>
+                    )}
+                  </div>
+                  {detail.registrationStatus === 'Pending Approval' && (
+                    <div className="p-3 rounded-lg bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <div className="flex-1 min-w-[200px]">
+                        <label
+                          htmlFor="approval-donor-name"
+                          className="block text-[11px] font-semibold text-amber-900 mb-1"
+                        >
+                          Donor Name (visible to Admin &amp; Registry only)
+                        </label>
+                        <input
+                          id="approval-donor-name"
+                          type="text"
+                          maxLength={120}
+                          value={approvalDonorName}
+                          onChange={(e) => setApprovalDonorName(e.target.value)}
+                          placeholder="Enter donor / sponsor name"
+                          className="w-full px-2.5 py-1.5 text-xs border border-amber-300 rounded-md bg-white text-slate-900 focus:outline-none focus:border-[#184078]"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={approvingReg || rejectingReg}
+                          onClick={handleApproveRegistration}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#48A048] hover:bg-[#3B873B] disabled:opacity-50 rounded-md cursor-pointer"
+                        >
+                          {approvingReg ? 'Approving...' : 'Approve Registration'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={approvingReg || rejectingReg}
+                          onClick={() => setShowRejectBox((v) => !v)}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-300 disabled:opacity-50 rounded-md cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {showRejectBox && detail.registrationStatus !== 'Rejected' && (
+                    <div className="p-3 rounded-lg bg-red-50/90 border border-red-200 flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <div className="flex-1 min-w-[200px]">
+                        <label
+                          htmlFor="reject-registration-reason"
+                          className="block text-[11px] font-semibold text-red-900 mb-1"
+                        >
+                          Rejection Reason (optional — recorded in audit log &amp; timeline)
+                        </label>
+                        <input
+                          id="reject-registration-reason"
+                          type="text"
+                          maxLength={240}
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          placeholder="e.g. Invalid Govt. ID proof or outside program eligibility"
+                          className="w-full px-2.5 py-1.5 text-xs border border-red-300 rounded-md bg-white text-slate-900 focus:outline-none focus:border-red-600"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={rejectingReg}
+                          onClick={() => {
+                            setShowRejectBox(false);
+                            setRejectReason('');
+                          }}
+                          className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={rejectingReg}
+                          onClick={handleRejectRegistration}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#C81E25] hover:bg-[#A6171D] disabled:opacity-50 rounded-md cursor-pointer"
+                        >
+                          {rejectingReg ? 'Rejecting...' : 'Confirm Reject'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
           <button
@@ -247,7 +505,7 @@ export function BeneficiaryDossierModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-8">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 sm:space-y-8">
           {error && (
             <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-2.5">
               {error}
@@ -261,6 +519,209 @@ export function BeneficiaryDossierModal({
             </div>
           ) : detail ? (
             <>
+              {!readOnly && editingProfile && (
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="p-4 rounded-lg border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-3 gap-3"
+                >
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileFullName}
+                      onChange={(e) => setProfileFullName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      State
+                    </label>
+                    <select
+                      required
+                      value={profileState}
+                      onChange={(e) => {
+                        setProfileState(e.target.value);
+                        setProfileDistrict('');
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="">Select State / UT...</option>
+                      {profileState && !INDIA_STATES.includes(profileState) && (
+                        <option value={profileState}>{profileState}</option>
+                      )}
+                      {INDIA_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      District
+                    </label>
+                    <select
+                      required
+                      disabled={!profileState}
+                      value={profileDistrict}
+                      onChange={(e) => setProfileDistrict(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="">
+                        {profileState ? 'Select District...' : 'Select a state first...'}
+                      </option>
+                      {profileDistrict &&
+                        !getDistrictsForState(profileState).includes(profileDistrict) && (
+                          <option value={profileDistrict}>{profileDistrict}</option>
+                        )}
+                      {getDistrictsForState(profileState).map((dist) => (
+                        <option key={dist} value={dist}>
+                          {dist}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Education Level
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileEducation}
+                      onChange={(e) => setProfileEducation(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Phone
+                    </label>
+                    <input
+                      type="text"
+                      value={profilePhone}
+                      onChange={(e) => setProfilePhone(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Portal Email
+                    </label>
+                    <input
+                      type="email"
+                      value={profileEmail}
+                      onChange={(e) => setProfileEmail(e.target.value)}
+                      placeholder="student@gmail.com"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Donor Name (Admin &amp; Registry only)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={profileDonorName}
+                      onChange={(e) => setProfileDonorName(e.target.value)}
+                      placeholder="Optional donor / sponsor"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Lifecycle Status
+                    </label>
+                    <select
+                      value={profileStatus}
+                      onChange={(e) => setProfileStatus(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Transition Ready">Transition Ready</option>
+                      <option value="Placed">Placed</option>
+                      <option value="Needs Follow-up">Needs Follow-up</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(false)}
+                      className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingProfile}
+                      className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-md cursor-pointer"
+                    >
+                      {savingProfile ? 'Saving...' : 'Save Profile'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {detail.govtIdType && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EEF4FA] text-[#184078]">
+                      <ShieldCheck className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-[#0D2448]">
+                          Govt. ID ({detail.govtIdType}):
+                        </span>
+                        <span className="font-mono font-semibold text-[#184078] bg-white px-2 py-0.5 rounded border border-slate-200">
+                          {detail.govtIdNumber}
+                        </span>
+                      </div>
+                      {detail.govtIdProofName && (
+                        <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 truncate">
+                          <FileText className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{detail.govtIdProofName}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {detail.govtIdProofData && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await fetch(detail.govtIdProofData!);
+                          const blob = await res.blob();
+                          const blobUrl = URL.createObjectURL(blob);
+                          const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                          if (!win) {
+                            const a = document.createElement('a');
+                            a.href = blobUrl;
+                            a.download = detail.govtIdProofName || 'govt-id-proof';
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                          }
+                          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+                        } catch {
+                          setError('Unable to open attached proof document.');
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#184078] bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+                    >
+                      <span>View Proof</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Visual 4-Stage Lifecycle Journey */}
               <section>
                 <div className="flex items-center justify-between mb-3">
@@ -293,11 +754,11 @@ export function BeneficiaryDossierModal({
                         key={prog.id}
                         className={`p-3.5 rounded-lg border ${
                           isActive
-                            ? 'border-emerald-600 bg-emerald-50/40'
+                            ? 'border-[#10B0E0] bg-[#E6F7FD]/50'
                             : isCompleted
                             ? 'border-slate-300 bg-slate-50'
                             : isRecommended
-                            ? 'border-amber-400 bg-amber-50/40'
+                            ? 'border-[#F8B810] bg-[#FEF8E6]/60'
                             : 'border-slate-200 bg-white'
                         }`}
                       >
@@ -307,7 +768,7 @@ export function BeneficiaryDossierModal({
                           </span>
                           {isCompleted && (
                             <Check
-                              className="w-3.5 h-3.5 text-emerald-700"
+                              className="w-3.5 h-3.5 text-[#48A048]"
                               aria-hidden="true"
                             />
                           )}
@@ -353,7 +814,7 @@ export function BeneficiaryDossierModal({
                               className="w-3.5 h-3.5 text-slate-500"
                               aria-hidden="true"
                             />
-                            <span className="text-emerald-800">
+                            <span className="text-[#184078]">
                               {tr.toProgramName}
                             </span>
                             <span aria-hidden="true" className="text-slate-300">
@@ -365,13 +826,15 @@ export function BeneficiaryDossierModal({
                             {tr.eligibilityReason}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleTransitionEnroll(tr.id)}
-                          className="px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          Approve &amp; Enroll
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleTransitionEnroll(tr.id)}
+                            className="px-3.5 py-2 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Approve &amp; Enroll
+                          </button>
+                        )}
                       </div>
                     ))}
                 </section>
@@ -383,17 +846,19 @@ export function BeneficiaryDossierModal({
                   <h3 className="font-display text-sm font-semibold text-slate-900">
                     Program Enrollments &amp; Outcomes
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowEnrollForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Add Program Enrollment</span>
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setShowEnrollForm((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Program Enrollment</span>
+                    </button>
+                  )}
                 </div>
 
-                {showEnrollForm && (
+                {!readOnly && showEnrollForm && (
                   <form
                     onSubmit={handleAddEnrollment}
                     className="mb-4 p-4 rounded-lg border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-4 gap-3"
@@ -454,7 +919,7 @@ export function BeneficiaryDossierModal({
                       <button
                         type="submit"
                         disabled={savingEnroll}
-                        className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer whitespace-nowrap"
+                        className="px-3 py-1.5 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-md cursor-pointer whitespace-nowrap"
                       >
                         {savingEnroll ? 'Saving...' : 'Save'}
                       </button>
@@ -513,16 +978,18 @@ export function BeneficiaryDossierModal({
                           )}
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(enr)}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap self-start sm:self-center"
-                        >
-                          Update Outcome
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(enr)}
+                            className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap self-start sm:self-center"
+                          >
+                            Update Outcome
+                          </button>
+                        )}
                       </div>
 
-                      {editingEnrollment?.id === enr.id && (
+                      {!readOnly && editingEnrollment?.id === enr.id && (
                         <form
                           onSubmit={handleSaveOutcome}
                           className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3"
@@ -588,7 +1055,7 @@ export function BeneficiaryDossierModal({
                               <button
                                 type="submit"
                                 disabled={savingOutcome}
-                                className="px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer whitespace-nowrap"
+                                className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#184078] hover:bg-[#12315C] rounded-md cursor-pointer whitespace-nowrap"
                               >
                                 {savingOutcome ? 'Saving...' : 'Save & Evaluate'}
                               </button>
@@ -603,7 +1070,7 @@ export function BeneficiaryDossierModal({
 
               {/* Lifecycle Audit & Counseling Timeline */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7">
+                <div className={readOnly ? 'lg:col-span-12' : 'lg:col-span-7'}>
                   <h3 className="font-display text-sm font-semibold text-slate-900 mb-3">
                     Lifecycle Activity Log
                   </h3>
@@ -638,65 +1105,67 @@ export function BeneficiaryDossierModal({
                   )}
                 </div>
 
-                <div className="lg:col-span-5">
-                  <h3 className="font-display text-sm font-semibold text-slate-900 mb-3">
-                    Log Counseling or Milestone
-                  </h3>
-                  <form
-                    onSubmit={handleLogEvent}
-                    className="p-4 border border-slate-200 rounded-lg bg-slate-50 space-y-3"
-                  >
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Event Type
-                      </label>
-                      <select
-                        value={eventType}
-                        onChange={(e) => setEventType(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                      >
-                        <option value="Counseling">Counseling Session</option>
-                        <option value="Document Verified">
-                          Document Verified
-                        </option>
-                        <option value="Home Visit">Home Visit</option>
-                        <option value="Placement">Placement Follow-up</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Summary Title *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={eventTitle}
-                        onChange={(e) => setEventTitle(e.target.value)}
-                        placeholder="e.g. Career guidance call with parent"
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Notes
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={eventNotes}
-                        onChange={(e) => setEventNotes(e.target.value)}
-                        placeholder="Details for the next program coordinator..."
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={savingEvent}
-                      className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
+                {!readOnly && (
+                  <div className="lg:col-span-5">
+                    <h3 className="font-display text-sm font-semibold text-slate-900 mb-3">
+                      Log Counseling or Milestone
+                    </h3>
+                    <form
+                      onSubmit={handleLogEvent}
+                      className="p-4 border border-slate-200 rounded-lg bg-slate-50 space-y-3"
                     >
-                      {savingEvent ? 'Recording...' : 'Record Milestone'}
-                    </button>
-                  </form>
-                </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Event Type
+                        </label>
+                        <select
+                          value={eventType}
+                          onChange={(e) => setEventType(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                        >
+                          <option value="Counseling">Counseling Session</option>
+                          <option value="Document Verified">
+                            Document Verified
+                          </option>
+                          <option value="Home Visit">Home Visit</option>
+                          <option value="Placement">Placement Follow-up</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Summary Title *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={eventTitle}
+                          onChange={(e) => setEventTitle(e.target.value)}
+                          placeholder="e.g. Career guidance call with parent"
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Notes
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={eventNotes}
+                          onChange={(e) => setEventNotes(e.target.value)}
+                          placeholder="Details for the next program coordinator..."
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingEvent}
+                        className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
+                      >
+                        {savingEvent ? 'Recording...' : 'Record Milestone'}
+                      </button>
+                    </form>
+                  </div>
+                )}
               </section>
             </>
           ) : null}
